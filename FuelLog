@@ -1,0 +1,188 @@
+// App.js
+import React, { useState, useEffect } from "react";
+import { initializeApp } from "firebase/app";
+import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword } from "firebase/auth";
+import { getFirestore, collection, addDoc, getDocs, doc, getDoc } from "firebase/firestore";
+import BarcodeScannerComponent from "react-qr-barcode-scanner";
+
+// ===== Firebase Setup =====
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "yourapp.firebaseapp.com",
+  projectId: "yourapp",
+  storageBucket: "yourapp.appspot.com",
+  messagingSenderId: "YOUR_MESSAGING_ID",
+  appId: "YOUR_APP_ID"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+// ===== Main App =====
+function App() {
+  const [user, setUser] = useState(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+
+  const [foodName, setFoodName] = useState("");
+  const [calories, setCalories] = useState(0);
+  const [foodList, setFoodList] = useState([]);
+  const [favorites, setFavorites] = useState([]);
+
+  const [barcode, setBarcode] = useState(null);
+
+  const [weight, setWeight] = useState("");
+  const [height, setHeight] = useState("");
+  const [age, setAge] = useState("");
+  const [gender, setGender] = useState("male");
+  const [bmr, setBMR] = useState(null);
+
+  const [goals, setGoals] = useState("");
+
+  // ===== Authentication =====
+  const register = async () => {
+    try {
+      const userCredential = await createUserWithEmailAndPassword(auth, email, password);
+      setUser(userCredential.user);
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
+  const login = async () => {
+    try {
+      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      setUser(userCredential.user);
+    } catch (error) {
+      alert(error.message);
+    }
+  };
+
+  // ===== Food Logging =====
+  const addFood = async () => {
+    if (!foodName || calories <= 0) return;
+    await addDoc(collection(db, "users", user.uid, "foodLog"), {
+      foodName,
+      calories,
+      timestamp: new Date()
+    });
+    setFoodName("");
+    setCalories(0);
+    fetchFood();
+  };
+
+  const fetchFood = async () => {
+    const snapshot = await getDocs(collection(db, "users", user.uid, "foodLog"));
+    setFoodList(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
+  };
+
+  useEffect(() => {
+    if (user) fetchFood();
+  }, [user]);
+
+  const toggleFavorite = (item) => {
+    if (favorites.includes(item)) {
+      setFavorites(favorites.filter(f => f !== item));
+    } else {
+      setFavorites([...favorites, item]);
+    }
+  };
+
+  // ===== BMR Calculator =====
+  const calculateBMR = () => {
+    let result;
+    if (gender === "male") {
+      result = 88.362 + (13.397 * weight) + (4.799 * height) - (5.677 * age);
+    } else {
+      result = 447.593 + (9.247 * weight) + (3.098 * height) - (4.330 * age);
+    }
+    setBMR(Math.round(result));
+  };
+
+  // ===== Membership Check (simple example) =====
+  const [membershipLevel, setMembershipLevel] = useState("free");
+  useEffect(() => {
+    const fetchMembership = async () => {
+      if (!user) return;
+      const docSnap = await getDoc(doc(db, "users", user.uid));
+      if (docSnap.exists()) {
+        setMembershipLevel(docSnap.data().membershipLevel || "free");
+      }
+    };
+    fetchMembership();
+  }, [user]);
+
+  if (!user) {
+    return (
+      <div style={{ padding: 20 }}>
+        <h1>Calorie App</h1>
+        <input placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
+        <input type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
+        <button onClick={login}>Login</button>
+        <button onClick={register}>Register</button>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ padding: 20 }}>
+      <h1>Welcome to Calorie App</h1>
+      <p>Membership: {membershipLevel}</p>
+
+      {/* ===== Food Log ===== */}
+      <div>
+        <h2>Food Log</h2>
+        <input placeholder="Food name" value={foodName} onChange={e => setFoodName(e.target.value)} />
+        <input type="number" placeholder="Calories" value={calories} onChange={e => setCalories(e.target.value)} />
+        <button onClick={addFood}>Add</button>
+        <ul>
+          {foodList.map(food => (
+            <li key={food.id}>
+              {food.foodName} - {food.calories} kcal
+              <button onClick={() => toggleFavorite(food.foodName)}>
+                {favorites.includes(food.foodName) ? "★" : "☆"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* ===== Barcode Scanner ===== */}
+      <div>
+        <h2>Barcode Scanner</h2>
+        <BarcodeScannerComponent
+          width={300}
+          height={300}
+          onUpdate={(err, result) => {
+            if (result) setBarcode(result.text);
+          }}
+        />
+        {barcode && <p>Scanned Barcode: {barcode}</p>}
+      </div>
+
+      {/* ===== BMR Calculator ===== */}
+      <div>
+        <h2>BMR Calculator</h2>
+        <input placeholder="Weight (kg)" value={weight} onChange={e => setWeight(e.target.value)} />
+        <input placeholder="Height (cm)" value={height} onChange={e => setHeight(e.target.value)} />
+        <input placeholder="Age" value={age} onChange={e => setAge(e.target.value)} />
+        <select value={gender} onChange={e => setGender(e.target.value)}>
+          <option value="male">Male</option>
+          <option value="female">Female</option>
+        </select>
+        <button onClick={calculateBMR}>Calculate</button>
+        {bmr && <p>Your BMR: {bmr} kcal/day</p>}
+      </div>
+
+      {/* ===== Goals ===== */}
+      <div>
+        <h2>Goals</h2>
+        <input placeholder="Your goal" value={goals} onChange={e => setGoals(e.target.value)} />
+        <p>Current Goal: {goals}</p>
+      </div>
+    </div>
+  );
+}
+
+export default App;
